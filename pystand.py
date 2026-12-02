@@ -47,22 +47,20 @@ PROG = Path(__file__).stem
 HOME = Path.home()
 MANPATH = Path('share', 'man', 'man1', 'python.1')
 
-STRIPPED_EXT = '-install_only_stripped'
-
 # Default distributions for various platforms
 DISTRIBUTIONS = {
-    ('Linux', 'x86_64'): 'x86_64_v3-unknown-linux-gnu' + STRIPPED_EXT,
-    ('Linux', 'aarch64'): 'aarch64-unknown-linux-gnu' + STRIPPED_EXT,
-    ('Linux', 'arm64'): 'aarch64-unknown-linux-gnu' + STRIPPED_EXT,
-    ('Linux', 'armv7l'): 'armv7-unknown-linux-gnueabihf' + STRIPPED_EXT,
-    ('Linux', 'armv8l'): 'armv7-unknown-linux-gnueabihf' + STRIPPED_EXT,
-    ('Darwin', 'x86_64'): 'x86_64-apple-darwin' + STRIPPED_EXT,
-    ('Darwin', 'aarch64'): 'aarch64-apple-darwin' + STRIPPED_EXT,
-    ('Darwin', 'arm64'): 'aarch64-apple-darwin' + STRIPPED_EXT,
-    ('Windows', 'x86_64'): 'x86_64-pc-windows-msvc' + STRIPPED_EXT,
-    ('Windows', 'i686'): 'i686-pc-windows-msvc' + STRIPPED_EXT,
-    ('Windows', 'aarch64'): 'aarch64-pc-windows-msvc' + STRIPPED_EXT,
-    ('Windows', 'arm64'): 'aarch64-pc-windows-msvc' + STRIPPED_EXT,
+    ('Linux', 'x86_64'): 'x86_64_v3-unknown-linux-gnu-install_only_stripped',
+    ('Linux', 'aarch64'): 'aarch64-unknown-linux-gnu-install_only_stripped',
+    ('Linux', 'arm64'): 'aarch64-unknown-linux-gnu-install_only_stripped',
+    ('Linux', 'armv7l'): 'armv7-unknown-linux-gnueabihf-install_only_stripped',
+    ('Linux', 'armv8l'): 'armv7-unknown-linux-gnueabihf-install_only_stripped',
+    ('Darwin', 'x86_64'): 'x86_64-apple-darwin-install_only_stripped',
+    ('Darwin', 'aarch64'): 'aarch64-apple-darwin-install_only_stripped',
+    ('Darwin', 'arm64'): 'aarch64-apple-darwin-install_only_stripped',
+    ('Windows', 'x86_64'): 'x86_64-pc-windows-msvc-install_only_stripped',
+    ('Windows', 'i686'): 'i686-pc-windows-msvc-install_only_stripped',
+    ('Windows', 'aarch64'): 'aarch64-pc-windows-msvc-install_only_stripped',
+    ('Windows', 'arm64'): 'aarch64-pc-windows-msvc-install_only_stripped',
 }
 
 CERTS = ('system', 'certifi', 'none')
@@ -848,6 +846,19 @@ def run_uv(args: Namespace, cmd: list[str], cmdopts: list[str]) -> str | None:
         return f'Command "{shlex.join(cmd)}" failed with exit code {res.returncode}.'
 
 
+def get_family(dist: str) -> str:
+    "Return base family for given distribution"
+    fields = dist.split('-', maxsplit=4)
+    if len(fields) < 3:
+        return ''
+
+    # Apple distributions have only 3 fields of family significance, the others have 4 fields.
+    if 'apple' in fields:
+        return '-'.join(fields[:3])
+
+    return '' if len(fields) < 4 else '-'.join(fields[:4])
+
+
 # List of internal command classes, populated by @Command decorator
 commands = []
 
@@ -1365,23 +1376,24 @@ class show:
 
     @staticmethod
     def init(parser: ArgumentParser) -> None:
-        group = parser.add_mutually_exclusive_group()
-        group.add_argument(
+        group1 = parser.add_mutually_exclusive_group()
+        group1.add_argument(
             '-l', '--list', action='store_true', help='just list recent releases'
         )
-        group.add_argument(
+        group1.add_argument(
             '-r',
             '--release',
             help=f'{REPO} YYYYMMDD release to show (e.g. '
             f'{SAMPL_RELEASE}), default is latest release',
         )
-        parser.add_argument(
+        group2 = parser.add_mutually_exclusive_group()
+        group2.add_argument(
             '-a',
             '--all',
             action='store_true',
             help='show all available distributions for each version from the release',
         )
-        parser.add_argument(
+        group2.add_argument(
             '-d',
             '--distributions',
             action='store_true',
@@ -1422,13 +1434,17 @@ class show:
                 installed[vdir.name] = distro
 
         installable = False
-        family = args.distributions and args._distribution.removesuffix(STRIPPED_EXT)
+        family = args.distributions and get_family(args._distribution)
         for version in sorted(files, key=parse_version):
             installed_distribution = installed.get(version)
             for distribution in files[version]:
                 app = ' (installed)' if distribution == installed_distribution else ''
-                dist = family and distribution.startswith(family)
-                if args.all or app or distribution == args._distribution or dist:
+                fam = family and distribution.startswith(family)
+                if (
+                    args.all
+                    or fam
+                    or (not family and (app or distribution == args._distribution))
+                ):
                     if distribution == args._distribution:
                         installable = True
 
